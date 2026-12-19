@@ -1,6 +1,6 @@
 # Authika loopback browser client
 
-This ES module exercises [the synthetic demo](../../docs/oidc-demo.md).
+This ES module exercises [the synthetic demo](https://github.com/authika-io/authika/blob/main/docs/oidc-demo.md).
 Use a modern browser with Web Crypto, a single tab and the exact callback
 `http://127.0.0.1:9000/callback`. Choose east or west from trusted app
 configuration. Never choose the realm from the callback. Starting a new
@@ -25,7 +25,7 @@ Supply four trusted adapters when constructing the client on both pages.
   redirects, caching and automatic retries.
 
 ```js
-import { demoClient } from "./index.mjs";
+import { demoClient } from "@authika/js";
 
 // The host application supplies all four adapters.
 const client = demoClient({ realm: "east", exchange, verifyIdToken, userinfo, revoke });
@@ -57,13 +57,13 @@ revocation is unconfirmed. Bound all adapter calls with timeouts.
 This module requires security
 review and is limited to fictional users.
 
-Run `node --test sdk/web/index.test.mjs` with Node 24 from the repository root.
+Run `node --test index.test.mjs` with Node 24 from the repository root.
 Tests use simulated adapter results and independently reconstruct the S256
 challenge. They do not verify real signatures or contact a provider.
 
 For a live integration test, start the Rust demo with
 `cargo run --locked --example oidc`. With Python 3 and PyJWT[crypto] available,
-run `node sdk/web/live.mjs` in another terminal. It exercises both issuers,
+run `node live.mjs` in another terminal. It exercises both issuers,
 verifies ID tokens with PyJWT, rejects replay and checks rotation, status and logout. The test
 adapters run under Node. Browser storage and CORS still require browser testing.
 
@@ -75,7 +75,7 @@ Check that `session.accessToken` is defined before using it. Keep runtime
 validation at network boundaries because declarations cannot validate JSON.
 
 ```ts
-import { demoClient, type DemoOptions } from "./index.mjs";
+import { demoClient, type DemoOptions } from "@authika/js";
 
 export function eastClient(adapters: Omit<DemoOptions, "realm">) {
   return demoClient({ ...adapters, realm: "east" });
@@ -83,7 +83,8 @@ export function eastClient(adapters: Omit<DemoOptions, "realm">) {
 ```
 
 With a local TypeScript compiler, run
-`tsc --noEmit --strict --module NodeNext --target ES2022 sdk/web/types.test.mts`
+`tsc --noEmit --strict --module NodeNext --target ES2022 types.test.mts`
 from the repository root. This compile-only fixture checks valid calls and
 expected errors for unrecognized realms, missing verification and unsafe
 token access. Run the Node tests separately to check runtime behavior.
+Install locally with `npm install /path/to/authika-js`.
