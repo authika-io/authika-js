@@ -15,15 +15,35 @@ function random() {
   return encode(crypto.getRandomValues(new Uint8Array(32)));
 }
 
-export function demoClient({ realm, exchange, verifyIdToken, userinfo, revoke, storage = sessionStorage }) {
+// Adapter errors can describe tokens or forms. Report only that one failed.
+function adapter(call) {
+  check(typeof call === "function");
+  return async (...args) => {
+    try {
+      return await call(...args);
+    } catch {
+      throw new Error("Demo adapter failed");
+    }
+  };
+}
+
+function localPath(path) {
+  if (typeof path !== "string" || path.length > 2048 || !/^\/(?![/\\])[^\\\u0000-\u0020]*$/.test(path)) return false;
+  const url = new URL(path, redirect);
+  // Returning to the callback would loop.
+  return url.origin === new URL(redirect).origin && url.pathname !== "/callback";
+}
+
+export function demoClient({ realm, storage = sessionStorage, ...adapters }) {
   check(["east", "west"].includes(realm));
-  check(typeof exchange === "function" && typeof verifyIdToken === "function");
-  check(typeof userinfo === "function" && typeof revoke === "function");
+  const [exchange, verifyIdToken, userinfo, revoke] =
+    ["exchange", "verifyIdToken", "userinfo", "revoke"].map(name => adapter(adapters[name]));
   const issuer = "http://127.0.0.1:8081/" + realm;
   const client = realm + "-web";
   const key = "authika.demo." + realm;
 
-  async function authorize() {
+  async function authorize(returnPath = "/") {
+    check(localPath(returnPath));
     const verifier = random();
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
     const state = random();
@@ -33,7 +53,7 @@ export function demoClient({ realm, exchange, verifyIdToken, userinfo, revoke, s
       client_id: client, redirect_uri: redirect, response_type: "code", scope: "openid",
       state, nonce, code_challenge_method: "S256", code_challenge: encode(new Uint8Array(digest)),
     });
-    storage.setItem(key, JSON.stringify({ state, nonce, verifier, issued: Date.now() }));
+    storage.setItem(key, JSON.stringify({ state, nonce, verifier, returnPath, issued: Date.now() }));
     return url.href;
   }
 
@@ -53,6 +73,7 @@ export function demoClient({ realm, exchange, verifyIdToken, userinfo, revoke, s
     for (const value of [tx.state, tx.nonce, tx.verifier]) {
       check(typeof value === "string" && /^[A-Za-z0-9_-]{43}$/.test(value));
     }
+    check(localPath(tx.returnPath));
     const tokens = await exchange(issuer + "/token", new URLSearchParams({
       grant_type: "authorization_code", client_id: client, code: params.get("code"),
       code_verifier: tx.verifier, redirect_uri: redirect,
@@ -64,10 +85,10 @@ export function demoClient({ realm, exchange, verifyIdToken, userinfo, revoke, s
     check(claims?.iss === issuer && claims.aud === client && claims.nonce === tx.nonce);
     check(typeof claims.sub === "string" && claims.sub.length > 0);
     check(Number.isSafeInteger(claims.exp) && claims.exp > Date.now() / 1000);
-    return session(claims.sub, tokens);
+    return session(claims.sub, tokens, tx.returnPath);
   }
 
-  function session(subject, initial) {
+  function session(subject, initial, returnPath) {
     let access, renewal, rotating, closing;
     function install(tokens) {
       check(tokens?.token_type === "Bearer");
@@ -137,8 +158,9 @@ export function demoClient({ realm, exchange, verifyIdToken, userinfo, revoke, s
     Object.defineProperty(handle, "accessToken", {
       get() { return closing || rotating ? undefined : access; },
     });
+    Object.defineProperty(handle, "returnPath", { value: returnPath });
     return Object.freeze(handle);
   }
 
-  return { authorize, callback };
+  return Object.freeze({ issuer, authorize, callback });
 }

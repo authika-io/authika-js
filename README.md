@@ -39,6 +39,12 @@ if (location.pathname === "/callback") {
 }
 ```
 
+`authorize("/reports")` remembers a local path and `session.returnPath`
+returns it after sign-in. Absolute, scheme-relative and callback paths are
+rejected, both at the start and when the transaction is read back. A failing
+adapter surfaces only as `Demo adapter failed`, so log details inside the
+adapter if you need them, without tokens or forms.
+
 The callback consumes matching state before exchange. Restart login after
 failure. The 60-second transaction uses session storage. Cross-tab clones
 can copy state, so server-side code consumption remains essential.
@@ -57,7 +63,7 @@ revocation is unconfirmed. Bound all adapter calls with timeouts.
 This module requires security
 review and is limited to fictional users.
 
-Run `node --test index.test.mjs` with Node 24 from the repository root.
+Run `npm test` with Node 22 or 24 from the repository root.
 Tests use simulated adapter results and independently reconstruct the S256
 challenge. They do not verify real signatures or contact a provider.
 
@@ -66,6 +72,32 @@ For a live integration test, start the Rust demo with
 run `node live.mjs` in another terminal. It exercises both issuers,
 verifies ID tokens with PyJWT, rejects replay and checks rotation, status and logout. The test
 adapters run under Node. Browser storage and CORS still require browser testing.
+
+## Session store
+
+`@authika/js/store` turns one client into observable state for user interfaces.
+The Vue, React and Angular packages build on it.
+
+```js
+import { sessionStore } from "@authika/js/store";
+
+const store = sessionStore(client);
+store.subscribe(() => render(store.state)); // loading, anonymous, authenticated or error
+const returnPath = await store.start();     // finishes a pending callback exactly once
+```
+
+- `start()` removes the authorization code from the address bar before the
+  exchange. Repeated calls share one result, so remounting cannot replay it.
+- `guard(path)` resolves to true for a session and otherwise starts a login.
+  After a failed sign-in it only returns false, which prevents redirect loops.
+- `check()` asks the issuer about the session and renews an expired token once.
+- `logout()` ends local access at once. A rejection means the issuer did not
+  confirm revocation.
+- `tokenFor(url)` returns the bearer only for URLs below the issuer that
+  granted it. It compares parsed URLs, including dot segments and user info.
+
+Tokens live in memory, so a page reload always starts anonymous. Guards
+protect the interface only. Every API must check access itself.
 
 ## TypeScript
 
