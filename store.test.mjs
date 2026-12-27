@@ -150,3 +150,12 @@ test("listeners can leave and cannot break each other", async () => {
   assert.deepEqual(seen, ["kept"]);
   assert.ok(!JSON.stringify(store).includes("a1"));
 });
+
+test("simultaneous guards start one login so its transaction stays valid", async () => {
+  const { store, log } = fixture();
+  await Promise.all([store.guard("/a"), store.guard("/a"), store.login("/b")]);
+  assert.equal(log.filter(entry => entry.startsWith("authorize")).length, 1);
+  assert.equal(log.filter(entry => entry.startsWith("assign")).length, 1);
+  await store.login("/later");
+  assert.equal(log.at(-2), "authorize /later");
+});

@@ -90,6 +90,7 @@ const returnPath = await store.start();     // finishes a pending callback exact
   exchange. Repeated calls share one result, so remounting cannot replay it.
 - `guard(path)` resolves to true for a session and otherwise starts a login.
   After a failed sign-in it only returns false, which prevents redirect loops.
+  Concurrent guards share one login, because a second would invalidate the first.
 - `check()` asks the issuer about the session and renews an expired token once.
 - `logout()` ends local access at once. A rejection means the issuer did not
   confirm revocation.

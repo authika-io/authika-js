@@ -11,6 +11,7 @@ export function sessionStore(client, { navigation = browser } = {}) {
   let session;
   let starting;
   let closing;
+  let leaving;
 
   function set(status, next) {
     session = next;
@@ -48,8 +49,12 @@ export function sessionStore(client, { navigation = browser } = {}) {
     return starting;
   }
 
-  async function login(returnPath) {
-    navigation.assign(await client.authorize(returnPath));
+  // A second transaction would invalidate the first, so concurrent logins share one.
+  function login(returnPath) {
+    leaving ??= client.authorize(returnPath)
+      .then(url => navigation.assign(url))
+      .finally(() => { leaving = undefined; });
+    return leaving;
   }
 
   async function guard(returnPath) {
