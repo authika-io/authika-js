@@ -23,3 +23,13 @@ void stale;
 session.refreshToken;
 // @ts-expect-error The access token is read-only.
 session.accessToken = "replacement";
+
+import { sessionStore, type SessionState, type SessionStore } from "./store.mjs";
+const store: SessionStore = sessionStore(client);
+const state: SessionState = store.state;
+const landing: string | undefined = await store.start();
+const token: string | undefined = store.tokenFor("https://example.test");
+const leave: () => void = store.subscribe(() => {});
+void [state, landing, token, leave];
+// @ts-expect-error State changes only through the store.
+store.state.status = "authenticated";

@@ -136,3 +136,84 @@ test("wrong subject fails status and logout failure still clears credentials", a
   assert.equal(session.accessToken, undefined);
   assert.equal(await session.status(), false);
 });
+
+const failing = new Error("private_verifier");
+
+test("each state is bound to its own realm and transaction", async () => {
+  const values = new Map();
+  const storage = {
+    getItem: key => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key),
+  };
+  const calls = [];
+  const start = async realm => {
+    const issuer = "http://127.0.0.1:8081/" + realm;
+    const client = demoClient({
+      realm, storage, userinfo: () => null, revoke: () => true,
+      exchange(url) {
+        calls.push(url);
+        return { token_type: "Bearer", access_token: "a", refresh_token: "r", id_token: "t" };
+      },
+      verifyIdToken: (_, { audience, nonce }) => ({ iss: issuer, aud: audience, nonce, sub: realm, exp: 9e9 }),
+    });
+    const state = new URL(await client.authorize()).searchParams.get("state");
+    const href = (value, iss = issuer) =>
+      "http://127.0.0.1:9000/callback?" + new URLSearchParams({ code: "c", state: value, iss });
+    return { client, state, href, issuer };
+  };
+  const [east, west] = [await start("east"), await start("west")];
+  await assert.rejects(east.client.callback(east.href(west.state)));
+  await assert.rejects(east.client.callback(east.href(east.state, west.issuer)));
+  await assert.rejects(west.client.callback(east.href(east.state)));
+  assert.equal(calls.length, 0);
+  // Rejected substitutions leave both pending transactions intact.
+  assert.equal((await west.client.callback(west.href(west.state))).subject, "west");
+  assert.equal((await east.client.callback(east.href(east.state))).subject, "east");
+  assert.deepEqual(calls, [west.issuer + "/token", east.issuer + "/token"]);
+  assert.equal(values.size, 0);
+});
+
+test("adapter failures never expose their details", async () => {
+  const redacted = error => {
+    assert.equal(error.message, "Demo adapter failed");
+    assert.equal(error.cause, undefined);
+    return true;
+  };
+  const fail = async () => { throw failing; };
+  for (const adapters of [{ exchange: fail }, { verifyIdToken: fail }]) {
+    const { client, href } = await setup({}, adapters);
+    await assert.rejects(client.callback(href), redacted);
+  }
+  const { client, href } = await setup({}, { userinfo: fail, revoke: fail, rotate: fail });
+  const session = await client.callback(href);
+  await assert.rejects(session.status(), redacted);
+  // An outage alone does not end the session.
+  assert.equal(session.accessToken, "opaque");
+  await assert.rejects(session.logout(), redacted);
+  const other = await setup({}, { rotate: fail });
+  await assert.rejects((await other.client.callback(other.href)).refresh(), redacted);
+});
+
+test("a rejected bearer reports an inactive session", async () => {
+  const { client, href } = await setup({}, { userinfo: async () => null });
+  const session = await client.callback(href);
+  assert.equal(await session.status(), false);
+  assert.equal(session.accessToken, "opaque");
+});
+
+test("only local return paths survive the redirect", async () => {
+  const { client, storage } = await setup();
+  for (const bad of ["//evil.example", "/\\evil.example", "https://evil.example", "relative", "", null,
+    "/\t/evil.example", "/callback", "/callback?code=x", "/x/../callback", "/" + "a".repeat(2048)]) {
+    await assert.rejects(client.authorize(bad), { message: "Invalid demo authorization" });
+  }
+  const finish = async edit => {
+    const state = new URL(await client.authorize("/reports?tab=1#top")).searchParams.get("state");
+    storage.value = JSON.stringify({ ...JSON.parse(storage.value), ...edit });
+    return client.callback("http://127.0.0.1:9000/callback?" + new URLSearchParams({
+      code: "synthetic", state, iss: "http://127.0.0.1:8081/east" }));
+  };
+  assert.equal((await finish({})).returnPath, "/reports?tab=1#top");
+  await assert.rejects(finish({ returnPath: "//evil.example" }));
+});

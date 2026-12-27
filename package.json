@@ -4,13 +4,18 @@
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
-  "exports": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./store": "./store.mjs"
+  },
   "files": [
     "index.mjs",
-    "index.d.mts"
+    "index.d.mts",
+    "store.mjs",
+    "store.d.mts"
   ],
   "scripts": {
-    "test": "node --test index.test.mjs"
+    "test": "node --test index.test.mjs store.test.mjs"
   },
   "types": "./index.d.mts"
 }

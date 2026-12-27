@@ -36,6 +36,8 @@ export interface DemoOptions {
 
 export interface Session {
   readonly subject: string;
+  /** Local path given to authorize. */
+  readonly returnPath: string;
   /** Unavailable during rotation, after failed rotation and once logout begins. */
   readonly accessToken: string | undefined;
   readonly refresh: () => Promise<string>;
@@ -44,7 +46,9 @@ export interface Session {
 }
 
 export interface DemoClient {
-  authorize(): Promise<string>;
+  readonly issuer: string;
+  /** Rejects any return path outside this application. Defaults to "/". */
+  authorize(returnPath?: string): Promise<string>;
   callback(href: string): Promise<Session>;
 }
 
